@@ -1,0 +1,6 @@
+# Kilo IDE project state
+.kilo/
+
+# Everything inside .hermes/ is local configuration, credentials, and runtime state
+.hermes/*
+!.hermes/.gitkeep
