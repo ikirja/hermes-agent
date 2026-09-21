@@ -93,6 +93,30 @@ The API key is stored in the credential pool in `.hermes/auth.json` — not in t
 
 To use a different provider, switch with `hermes model` from the TUI or edit `config.yaml` directly. Supported providers include OpenRouter, Anthropic, OpenAI, DeepSeek, Google Gemini, xAI/Grok, and 20+ others.
 
+#### LLM provider routing (StreamLake pin)
+
+routerai.ru accepts OpenRouter-compatible `provider` routing in the request body. To pin every main-agent request to a specific upstream — e.g. `StreamLake`, mirroring Kilo's `options.provider.only: ["StreamLake"]` — add an `extra_body` block to the Routerai.ru entry in `.hermes/config.yaml`:
+
+```yaml
+custom_providers:
+  - name: Routerai.ru
+    base_url: https://routerai.ru/api/v1
+    model: deepseek/deepseek-v4-flash   # must exactly match model.default
+    api_mode: chat_completions
+    extra_body:
+      provider:
+        only:
+          - StreamLake
+```
+
+Notes:
+
+- Every main-agent chat/completions request then carries `"provider": {"only": ["StreamLake"]}` — the same routing object Kilo sends for this model.
+- The pin is **gated on the model slug**: the entry's `model:` must exactly equal `model.default`, otherwise the pin silently stops applying (e.g. after a `/model` switch to a different slug — update the entry alongside).
+- `provider.only` is a **hard pin**, not a preference: if StreamLake does not serve the model, requests fail with an upstream error.
+- Scope: main-agent turns and delegated subagents. Auxiliary-model calls (vision, compression, titles, session search) route through the separate `auxiliary.*` providers and are not pinned by this entry.
+- Config changes take effect after a gateway restart: `docker compose restart hermes`.
+
 ### 4. Start the agent
 
 ```bash
