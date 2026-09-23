@@ -1,0 +1,12 @@
+{
+  "version": 1,
+  "credential_pool": {
+    "custom:routerai.ru": [
+      {
+        "auth_type": "api_key",
+        "access_token": "sk-REPLACE_ME",
+        "base_url": "https://routerai.ru/api/v1"
+      }
+    ]
+  }
+}

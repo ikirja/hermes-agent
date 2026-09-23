@@ -1,5 +1,7 @@
 services:
   hermes:
+    # For reproducible runs, pin a specific tag (e.g. the current date) instead of latest:
+    # image: nousresearch/hermes-agent:<YYYY.MM.DD>
     image: nousresearch/hermes-agent:latest
     container_name: hermes-agent
     restart: unless-stopped
@@ -7,6 +9,7 @@ services:
     volumes:
       - ./.hermes:/opt/data
     ports:
+      # Local-only alternative without dashboard auth: "127.0.0.1:9119:9119"
       - "${HERMES_DASHBOARD_PORT:-9119}:9119"
     environment:
       - HERMES_DASHBOARD=1

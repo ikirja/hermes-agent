@@ -1,171 +1,121 @@
-# Hermes Agent — Portable Configuration
+# Hermes Agent — Reproducible Deployment
 
-A fully configured [Hermes Agent](https://github.com/NousResearch/hermes-agent) ready to run in Docker using the [official image](https://hermes-agent.nousresearch.com/docs/user-guide/docker). Includes all settings, skills, custom scripts, cron jobs, and platform integrations.
+A fully configured [Hermes Agent](https://github.com/NousResearch/hermes-agent) that runs in Docker
+using the [official image](https://hermes-agent.nousresearch.com/docs/user-guide/docker). Includes
+model/provider settings, email gateway, Nextcloud Talk bridge + calendar scripts, cron jobs, and a
+basic-auth-protected dashboard.
 
-This is **not a software project** — it's a portable export of an agent's configuration and state.
+This is **not a software project** — it's a portable, reproducible export of an agent's
+configuration. `bootstrap/setup.sh` scaffolds the per-machine `.hermes/` directory so the same repo
+runs on any machine with Docker.
 
 ## Integrations
 
 | Integration | Type | Details |
 |---|---|---|
 | **Email** | Gateway | IMAP/SMTP for receiving commands and delivering responses |
-| **Nextcloud Calendar** | Custom script | CalDAV client for 8 calendars |
-| **Nextcloud Talk** | Cron + script | Polls "Hermes Chat" room every 3 minutes for new messages |
-| **Custom LLM** | Provider | `deepseek/deepseek-v4-flash` via Routerai.ru |
+| **Nextcloud Talk** | Cron + script | Polls "Hermes Chat" room every 10 minutes, replies in the room |
+| **Nextcloud Calendar** | Custom script | CalDAV client (list/create/update/find events) |
+| **Custom LLM** | Provider | `deepseek/deepseek-v4-flash-0731` via Routerai.ru |
 
 ## Prerequisites
 
 - Docker Engine 20.10+
 - Docker Compose v2
+- `python3` (used once by setup to generate the dashboard password hash; no packages needed)
 
-## Setup
-
-### 1. Email credentials (`.hermes/.env`)
-
-```bash
-cp .env.example .hermes/.env
-```
-
-Edit `.hermes/.env` with your email provider settings:
-
-```ini
-EMAIL_ADDRESS=hermes@example.com
-EMAIL_PASSWORD=your_password
-EMAIL_IMAP_HOST=imap.example.com
-EMAIL_IMAP_PORT=993
-EMAIL_SMTP_HOST=smtp.example.com
-EMAIL_SMTP_PORT=25
-EMAIL_POLL_INTERVAL=15
-EMAIL_ALLOWED_USERS=you@example.com
-EMAIL_HOME_ADDRESS=you@example.com
-```
-
-For Gmail: enable 2FA and create an [App Password](https://myaccount.google.com/apppasswords). Use `imap.gmail.com:993` / `smtp.gmail.com:25`.
-
-### 2. Nextcloud credentials (`.hermes/.env.nextcloud`)
+## First run on a fresh machine
 
 ```bash
-cp .env.nextcloud.example .hermes/.env.nextcloud
+git clone <this-repo> hermes-agent && cd hermes-agent
+./bootstrap/setup.sh
 ```
 
-Edit `.hermes/.env.nextcloud`:
+`setup.sh` is idempotent and **never overwrites existing files**. It scaffolds `.hermes/`
+(config, credential templates, scripts, skill, cron job), generates the dashboard `secret` + a
+working `password_hash`, and prints a checklist.
 
-```ini
-NC_URL=https://cloud.example.com
-NC_USER=hermes
-NC_PASS=your_app_password
-NC_TZ=Europe/Moscow
+### 1. Fill in credentials
+
+```bash
+# Email gateway (IMAP/SMTP)
+$EDITOR .hermes/.env
+
+# Nextcloud (Talk + Calendar)
+$EDITOR .hermes/.env.nextcloud
+
+# Routerai.ru API key (credential pool — never committed)
+$EDITOR .hermes/auth.json      # replace access_token "sk-REPLACE_ME"
 ```
 
-### 3. LLM provider (`.hermes/auth.json`)
+For Gmail: enable 2FA and create an [App Password](https://myaccount.google.com/apppasswords).
+`EMAIL_TRUST_FROM_HEADER=true` is pre-set because some hosts (e.g. beget) don't stamp
+`Authentication-Results` and Hermes would otherwise silently drop inbound mail; it is scoped by
+`EMAIL_ALLOWED_USERS`.
 
-Your model is already configured in `.hermes/config.yaml`:
-
-```yaml
-model:
-  default: deepseek/deepseek-v4-flash
-  provider: custom
-  base_url: https://routerai.ru/api/v1
-
-custom_providers:
-  - name: Routerai.ru
-    base_url: https://routerai.ru/api/v1
-    model: deepseek/deepseek-v4-flash
-    api_mode: chat_completions
-```
-
-The API key is stored in the credential pool in `.hermes/auth.json` — not in the config file. Verify it has your key:
-
-```json
-{
-  "version": 1,
-  "credential_pool": {
-    "custom:routerai.ru": [
-      {
-        "auth_type": "api_key",
-        "access_token": "sk-...",
-        "base_url": "https://routerai.ru/api/v1"
-      }
-    ]
-  }
-}
-```
-
-To use a different provider, switch with `hermes model` from the TUI or edit `config.yaml` directly. Supported providers include OpenRouter, Anthropic, OpenAI, DeepSeek, Google Gemini, xAI/Grok, and 20+ others.
-
-#### LLM provider routing (StreamLake pin)
-
-routerai.ru accepts OpenRouter-compatible `provider` routing in the request body. To pin every main-agent request to a specific upstream — e.g. `StreamLake`, mirroring Kilo's `options.provider.only: ["StreamLake"]` — add an `extra_body` block to the Routerai.ru entry in `.hermes/config.yaml`:
-
-```yaml
-custom_providers:
-  - name: Routerai.ru
-    base_url: https://routerai.ru/api/v1
-    model: deepseek/deepseek-v4-flash   # must exactly match model.default
-    api_mode: chat_completions
-    extra_body:
-      provider:
-        only:
-          - StreamLake
-```
-
-Notes:
-
-- Every main-agent chat/completions request then carries `"provider": {"only": ["StreamLake"]}` — the same routing object Kilo sends for this model.
-- The pin is **gated on the model slug**: the entry's `model:` must exactly equal `model.default`, otherwise the pin silently stops applying (e.g. after a `/model` switch to a different slug — update the entry alongside).
-- `provider.only` is a **hard pin**, not a preference: if StreamLake does not serve the model, requests fail with an upstream error.
-- Scope: main-agent turns and delegated subagents. Auxiliary-model calls (vision, compression, titles, session search) route through the separate `auxiliary.*` providers and are not pinned by this entry.
-- Config changes take effect after a gateway restart: `docker compose restart hermes`.
-
-### 4. Start the agent
+### 2. Start
 
 ```bash
 docker compose up -d
 ```
 
-### 5. Verify
+### 3. Verify
 
 ```bash
-# Check logs
-docker compose logs -f
-
-# Access dashboard
-open http://localhost:9119
-
-# Test scripts
-docker compose exec hermes python3 /opt/data/scripts/nextcloud_talk.py receive
+docker compose exec hermes hermes doctor
+docker compose exec hermes python3 /opt/data/scripts/nextcloud_talk.py check
 docker compose exec hermes python3 /opt/data/scripts/nextcloud_calendar.py list-calendars
+docker compose logs hermes        # expect "✓ email connected", "Gateway running with 2 platform(s)"
 ```
 
-### Setup checklist
+Dashboard: `http://localhost:9119` — login `hermes` / the password printed by `setup.sh`
+(re-run `./bootstrap/setup.sh --dashboard-password '<pw>'` to change it).
 
-| Step | File | Action |
+## Configuration variables
+
+| Variable | Meaning | Default |
 |---|---|---|
-| Email | `.hermes/.env` | Fill in IMAP/SMTP credentials |
-| Nextcloud | `.hermes/.env.nextcloud` | Fill in NC_URL, NC_USER, NC_PASS |
-| LLM | `.hermes/auth.json` | Verify credential pool has API key |
-| Model | `.hermes/config.yaml` | Model already configured (deepseek-v4-flash) |
-| Start | `docker compose up -d` | Launch gateway + dashboard |
-| Verify | `docker compose logs` | Confirm email connected, no errors |
+| `MODEL_SLUG` | Model slug used in `model.default` and the Routerai entry | `deepseek/deepseek-v4-flash-0731` |
+| `ROUTERAI_PROVIDER_ONLY` | Comma-separated upstream pin injected as `extra_body.provider.only`, e.g. `StreamLake` | unset (no pin) |
+| `DASHBOARD_PASSWORD` | Dashboard basic_auth password (or `--dashboard-password`) | random, printed once |
+
+Example: `ROUTERAI_PROVIDER_ONLY="StreamLake" ./bootstrap/setup.sh`
+
+### About the provider pin
+
+Routerai.ru accepts OpenRouter-compatible `provider` routing. When `ROUTERAI_PROVIDER_ONLY` is set,
+every main-agent chat/completions request carries `"provider": {"only": [...]}` — mirroring Kilo's
+`options.provider.only`. Notes:
+
+- The pin is **gated on the model slug**: the entry `model:` always equals `model.default` (setup
+  substitutes the same `MODEL_SLUG` in both places). After a `/model` switch, re-run setup or update
+  both fields.
+- `provider.only` is a **hard pin**: if the upstream doesn't serve the model, requests fail with an
+  upstream error. Unset `ROUTERAI_PROVIDER_ONLY` to use routerai default routing.
+- Scope: main-agent turns + delegated subagents. Auxiliary-model calls (vision, compression,
+  titles, session search) use the separate `auxiliary.*` providers and are not pinned.
+- Verify routing via request logs: `docker compose logs hermes | grep upstream=`
 
 ## Configuration
 
-All agent state lives in `.hermes/` and is volume-mounted into the container at `/opt/data/`. You can edit files directly on the host — changes take effect on the next gateway restart.
+All agent state lives in `.hermes/` (volume-mounted at `/opt/data/`). Everything static is versioned
+in `bootstrap/`; nothing secret is committed.
 
 | File | Purpose |
 |---|---|
-| `.hermes/config.yaml` | Full agent config: model, toolsets, terminal, browser, display, memory, delegation, cron, dashboard |
-| `.hermes/.env` | Environment variables: email credentials, terminal timeout, browser settings |
-| `.hermes/.env.nextcloud` | Nextcloud CalDAV/Talk credentials |
-| `.hermes/auth.json` | LLM provider credential pool (OAuth tokens, API keys) |
-| `.hermes/SOUL.md` | Persona file loaded each session |
-| `.hermes/scripts/` | Custom scripts: `nextcloud_calendar.py`, `nextcloud_talk.py` |
-| `.hermes/skills/` | 26 skill categories installed via skills hub |
-| `.hermes/cron/jobs.json` | Scheduled job definitions |
-| `.hermes/sessions/` | Conversation history |
-| `.hermes/memories/` | Cross-session memory files |
-| `.hermes/state.db` | Session store (SQLite) |
-| `.hermes/kanban.db` | Kanban board data (SQLite) |
+| `bootstrap/setup.sh` | Scaffolds `.hermes/` from the templates below |
+| `bootstrap/config.yaml.example` | Agent config template (model, toolsets, terminal, dashboard…) |
+| `bootstrap/auth.json.example` | Credential pool template (`sk-REPLACE_ME`) |
+| `bootstrap/cron/jobs.json.example` | Talk poll cron job (canonical `{"jobs":[…]}` shape) |
+| `bootstrap/scripts/` | `nextcloud_talk.py`, `nextcloud_calendar.py` |
+| `bootstrap/skills/nextcloud-talk-bridge/SKILL.md` | Bridge skill (incl. unattended-run rules) |
+| `.env.example`, `.env.nextcloud.example` | Env var templates (tracked) |
+| `.hermes/config.yaml` | Per-machine config (generated; contains dashboard hash/secret) |
+| `.hermes/.env`, `.hermes/.env.nextcloud`, `.hermes/auth.json` | Per-machine credentials |
+| `.hermes/scripts/`, `.hermes/skills/`, `.hermes/cron/` | Runtime copies used by the container |
+| `.hermes/sessions/`, `.hermes/memories/`, `.hermes/state.db` | Runtime state (not tracked) |
+
+Changes to `.hermes/` take effect on the next gateway restart.
 
 ## Modes
 
@@ -175,7 +125,7 @@ All agent state lives in `.hermes/` and is volume-mounted into the container at 
 docker compose up -d
 ```
 
-Background daemon communicating via email and Nextcloud Talk. Cron jobs run autonomously. Dashboard available at `http://localhost:9119`.
+Background daemon communicating via email and Nextcloud Talk. Cron jobs run autonomously.
 
 ### TUI (interactive terminal)
 
@@ -183,82 +133,79 @@ Background daemon communicating via email and Nextcloud Talk. Cron jobs run auto
 docker compose --profile tui run --rm hermes-tui
 ```
 
-Full terminal interface with slash commands, streaming output, and interactive chat. Uses the same `.hermes/` volume — sessions and memory are shared with the gateway.
+Full terminal interface; uses the same `.hermes/` volume, so sessions/memory are shared with the
+gateway. No email or Nextcloud credentials needed for the TUI itself.
 
 ## Dashboard
 
-Access the built-in web dashboard at `http://localhost:9119` (or the host's IP for LAN access):
-
-```
-http://<your-server-ip>:9119
-```
-
-The dashboard port is configurable via the `HERMES_DASHBOARD_PORT` environment variable:
-
-```bash
-HERMES_DASHBOARD_PORT=9090 docker compose up -d
-```
-
-Dashboard settings (theme, token analytics) are in `.hermes/config.yaml` under the `dashboard:` key.
+`http://localhost:9119` — protected by basic auth (`dashboard.basic_auth` in config: user `hermes`).
+Port is configurable: `HERMES_DASHBOARD_PORT=9090 docker compose up -d`.
+For a local-only setup without auth, bind the port to loopback in `docker-compose.yml`
+(`"127.0.0.1:9119:9119"`) and remove the `dashboard.basic_auth` block.
 
 ## Volumes & Persistence
 
-The entire `.hermes/` directory is bind-mounted at `/opt/data/` inside the container. All state survives container restarts and image pulls:
-
-- Session history, memory files, and databases persist on the host
-- Config and credentials can be edited without restarting the container
-- New skills installed by the agent are written directly to the host
+The entire `.hermes/` directory is bind-mounted at `/opt/data/` inside the container. All state
+survives restarts and image pulls; config and credentials can be edited without recreating the
+container.
 
 ## Updating
 
 ```bash
+git pull                       # pick up new templates/scripts
+./bootstrap/setup.sh           # fills any gaps; never overwrites your .hermes/
 docker compose pull
 docker compose up -d
 ```
 
-Pulls the latest official image (`nousresearch/hermes-agent:latest`). Configuration and state in `.hermes/` are preserved.
+> The compose file uses `nousresearch/hermes-agent:latest`. For reproducible runs, pin a specific
+> tag instead (see the commented line in `docker-compose.yml`).
 
 ## Security
 
-- **`.gitignore`** covers all sensitive files: `.env`, `.env.nextcloud`, `auth.json`, pairing keys
-- **Never commit** credentials or API keys
-- **Example files** (`.env.example`, `.env.nextcloud.example`) are safe to commit and serve as templates
-- The `config.yaml` has its `api_key` field blanked — credentials are loaded from `.env` or `auth.json`
+- **Never commit** `.hermes/` contents: `.gitignore` keeps all of it local.
+- `setup.sh` generates the dashboard `secret` + `password_hash` and the `API_SERVER_KEY` per
+  machine; templates contain only placeholders.
+- The Routerai API key lives in the credential pool (`auth.json`), never in config or git.
+- `EMAIL_TRUST_FROM_HEADER=true` relaxes sender verification and is scoped by `EMAIL_ALLOWED_USERS`.
 
 ## Troubleshooting
 
-| Symptom | Check |
+| Symptom | Cause / fix |
 |---|---|
-| Agent won't start | `docker compose logs hermes` |
-| Email not working | Verify IMAP/SMTP credentials in `.hermes/.env` |
-| Nextcloud Talk silent | Check cron job status, verify `.env.nextcloud` credentials |
-| Dashboard unreachable | Confirm port mapping: `docker compose ps` |
-| LLM errors | Check `auth.json` credential pool or provider API key |
-| TUI not responding | Ensure terminal supports PTY (not WSL2 without systemd) |
-| Gateway crash loop | `docker compose down && docker compose up -d` |
+| Dashboard `Refusing to bind … no auth providers` | Setup generated a hash — re-run `./bootstrap/setup.sh` (needs `python3`), then `docker compose restart hermes` |
+| Email sent but no reply | Host doesn't stamp `Authentication-Results` → keep `EMAIL_TRUST_FROM_HEADER=true`; check `logs/errors.log` for "Dropping sender" |
+| Talk API returns `404` / OCS `998 Invalid query` | Wrong endpoint. Modern Talk: room list = `/apps/spreed/api/v4/room`, chat = `/apps/spreed/api/v1/chat/{token}` (needs `limit`+`lookIntoFuture`). Scripts in `bootstrap/scripts/` already use these |
+| Cron job `BLOCKED: … -e/-c flag` | Cron runs unattended; the agent must only call script files directly (never `python3 -c`, heredocs, pipes). Covered by the skill + job prompt |
+| Talk poll never fires | `next_run_at` in `.hermes/cron/jobs.json` is in the future → set it to now (setup.sh stamps it) or run `hermes cron run nextcloud-talk-poll` |
+| `jobs.json` rewritten by engine | Canonical shape is `{"jobs":[…]}` (the template uses it); engine self-heals bare lists |
+| LLM errors | Check `auth.json` credential pool / provider key; `docker compose logs hermes | grep upstream=` |
+| Model/pin mismatch after `/model` | Re-run `./bootstrap/setup.sh` (keeps `model.default` and the entry in sync) |
+| Gateway crash loop | `docker compose down && docker compose up -d`; inspect `logs/gateway.log` |
 
 ## Custom Scripts
 
+### `nextcloud_talk.py`
+
+Bridge to the "Hermes Chat" room (Nextcloud Talk OCS API). Credentials from `.hermes/.env.nextcloud`.
+
+```bash
+docker compose exec hermes python3 /opt/data/scripts/nextcloud_talk.py check
+docker compose exec hermes python3 /opt/data/scripts/nextcloud_talk.py receive --limit 25
+docker compose exec hermes python3 /opt/data/scripts/nextcloud_talk.py send "Hello from CLI"
+```
+
 ### `nextcloud_calendar.py`
 
-CalDAV client for managing Nextcloud calendars. Requires `caldav` and `icalendar` Python packages (installed in the official image).
+CalDAV client (`caldav` + `icalendar`, pre-installed in the image).
 
 ```bash
 docker compose exec hermes python3 /opt/data/scripts/nextcloud_calendar.py list-calendars
 docker compose exec hermes python3 /opt/data/scripts/nextcloud_calendar.py list-events --calendar Home
-```
-
-### `nextcloud_talk.py`
-
-Nextcloud Talk bridge for checking and sending messages in the "Hermes Chat" room.
-
-```bash
-docker compose exec hermes python3 /opt/data/scripts/nextcloud_talk.py receive
-docker compose exec hermes python3 /opt/data/scripts/nextcloud_talk.py send "Hello from CLI"
+docker compose exec hermes python3 /opt/data/scripts/nextcloud_calendar.py create-event --calendar Home --summary "X" --start 2026-09-24T10:00:00 --end 2026-09-24T11:00:00
 ```
 
 ## Skills
 
-26 skill categories pre-installed from the skills hub:
-
-autonomous-ai-agents, creative, data-science, devops, diagramming, dogfood, domain, email, gaming, github, inference-sh, mcp, media, mlops, note-taking, productivity, red-teaming, research, smart-home, social-media, software-development, and more.
+The hub-installed skills live in `.hermes/skills/` at runtime (not tracked). The project-specific
+`nextcloud-talk-bridge` skill is versioned in `bootstrap/skills/` and installed by `setup.sh`.

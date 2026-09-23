@@ -1,0 +1,42 @@
+{
+  "jobs": [
+    {
+      "id": "nextcloud-talk-poll",
+      "name": "Nextcloud Talk Poll",
+      "prompt": "Poll the Nextcloud Talk room 'Hermes Chat' by calling the bridge scripts DIRECTLY and ONE command at a time, exactly as instructed in the nextcloud-talk-bridge skill. Run `python3 /opt/data/scripts/nextcloud_talk.py check` first, then `python3 /opt/data/scripts/nextcloud_talk.py receive --limit 25`. Read the printed output. If there are new messages from Kirill, answer him directly in the same room with `python3 /opt/data/scripts/nextcloud_talk.py send \"...\"` (reply in Russian, address the request directly; use `/opt/data/scripts/nextcloud_calendar.py` for any calendar operations). HARD RULES: this runs unattended so never use python -c/-e, bash -c, heredocs, pipes or sub-shells — direct script-file invocations only; no separate report is needed, the in-room reply is the delivery.",
+      "skills": ["nextcloud-talk-bridge"],
+      "skill": "nextcloud-talk-bridge",
+      "model": "",
+      "provider": "",
+      "base_url": "",
+      "script": null,
+      "no_agent": false,
+      "monitor_script": null,
+      "monitor_url": null,
+      "schedule": {
+        "kind": "cron",
+        "expr": "*/10 * * * *",
+        "display": "*/10 * * * *"
+      },
+      "schedule_display": "*/10 * * * *",
+      "repeat": {
+        "times": null,
+        "completed": 0
+      },
+      "enabled": true,
+      "state": "scheduled",
+      "created_at": "__NEXT_RUN_AT__",
+      "next_run_at": "__NEXT_RUN_AT__",
+      "last_run_at": null,
+      "last_status": null,
+      "last_delivery_error": null,
+      "deliver": ["local"],
+      "origin": {
+        "platform": "api"
+      },
+      "enabled_toolsets": null,
+      "workdir": "."
+    }
+  ],
+  "updated_at": "__NEXT_RUN_AT__"
+}

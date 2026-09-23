@@ -1,0 +1,70 @@
+# Hermes Agent configuration template.
+# Copied to .hermes/config.yaml by bootstrap/setup.sh, which substitutes the
+# token placeholders per machine (nothing secret is stored in this file).
+#
+# Credentials live in .hermes/.env, .hermes/.env.nextcloud and .hermes/auth.json.
+
+database:
+  journal_mode: "wal"
+
+model:
+  default: "__MODEL_SLUG__"
+  provider: "custom"
+  base_url: "https://routerai.ru/api/v1"
+
+# Legacy custom provider entry (merged into the runtime provider view).
+custom_providers:
+  - name: "Routerai.ru"
+    base_url: "https://routerai.ru/api/v1"
+    model: "__MODEL_SLUG__"
+    api_mode: "chat_completions"
+    # Optional upstream pin. bootstrap/setup.sh injects this block from
+    # ROUTERAI_PROVIDER_ONLY (e.g. "StreamLake") and REMOVES it when unset.
+    # provider.only is a HARD pin: if the upstream fails to serve the model,
+    # requests fail — unset ROUTERAI_PROVIDER_ONLY to use routerai default routing.
+    extra_body:
+      provider:
+        only:
+          - "__PROVIDER_ONLY__"
+
+terminal:
+  backend: "local"
+  cwd: "."
+  timeout: 180
+  lifetime_seconds: 300
+  home_mode: "auto"
+
+browser:
+  inactivity_timeout: 120
+
+display:
+  personality: "kawaii"
+
+compression:
+  enabled: true
+  threshold: 0.50
+  target_ratio: 0.20
+  protect_last_n: 20
+
+memory:
+  memory_enabled: true
+  user_profile_enabled: true
+  memory_char_limit: 2200
+  user_char_limit: 1375
+  nudge_interval: 10
+
+delegation:
+  max_concurrent_children: 3
+  max_spawn_depth: 1
+
+timezone: "Europe/Moscow"
+
+dashboard:
+  basic_auth:
+    username: "hermes"
+    password_hash: "__DASHBOARD_HASH__"
+    secret: "__BASIC_AUTH_SECRET__"
+
+cron:
+  # Recurring polls (Talk every 10 min) should not replay every missed tick after downtime.
+  catch_up_missed: false
