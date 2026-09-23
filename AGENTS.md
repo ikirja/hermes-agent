@@ -39,8 +39,8 @@ Nextcloud Talk bridge for checking/receiving/sending messages in the "Hermes Cha
 
 ## Cron jobs
 
-One job polls every 3 minutes (`*/3 * * * *`):
-- **Nextcloud Talk Poll** — checks for new messages from Kirill in the "Hermes Chat" Nextcloud Talk room and responds. Uses `nextcloud-talk-bridge` skill and both custom scripts. Delivers results via email.
+One job polls every 10 minutes (`*/10 * * * *`):
+- **Nextcloud Talk Poll** — checks for new messages from Kirill in the "Hermes Chat" Nextcloud Talk room and replies directly in that room. Uses `nextcloud-talk-bridge` skill and both custom scripts. No email delivery; the in-room reply is the delivery.
 
 ## Key config notes
 
